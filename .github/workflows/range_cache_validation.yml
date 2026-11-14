@@ -1,0 +1,74 @@
+name: Validate 32-bit range cache
+on:
+  push:
+    branches: [ci/range-cache-validation]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+      RUSTC_WRAPPER: ""
+      SOURCE_SHA: ed9821b3aee4a054a58c63d3c0e8a1555e3fa6ee
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+          target: x86_64-pc-windows-msvc,i686-pc-windows-msvc
+          components: rustfmt
+          rustflags: ""
+      - name: Check source and formatting
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA) { throw "Source revision mismatch" }
+          rustfmt --edition 2021 --check zluda32/src/ipc.rs zluda32/src/lib.rs zluda32/src/range_cache.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff HEAD^ HEAD --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run all 32-bit proxy tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          cargo test --locked -p zluda32 --target i686-pc-windows-msvc -- --nocapture 2>&1 | Tee-Object artifacts/proxy-tests.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build matching release proxy and server
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p zluda32 --target i686-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p zluda64_server --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force artifacts/32 | Out-Null
+          Copy-Item target/i686-pc-windows-msvc/release/nvcuda.dll artifacts/32/
+          Copy-Item target/x86_64-pc-windows-msvc/release/zluda64_server.exe artifacts/
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Record build provenance
+        shell: pwsh
+        run: |
+          @{
+            source_commit = $env:SOURCE_SHA
+            workflow_commit = $env:GITHUB_SHA
+            run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            rustc = (rustc --version)
+            profile = "release"
+            cache_default = "disabled"
+            enable = "ZLUDA_32BIT_RANGE_CACHE=1"
+            gpu_runtime_tested = $false
+          } | ConvertTo-Json | Set-Content artifacts/provenance.json
+          Get-ChildItem artifacts -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll" } | ForEach-Object {
+            $relative = $_.FullName.Substring((Resolve-Path artifacts).Path.Length + 1).Replace('\', '/')
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $relative
+          } | Set-Content artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: range-cache-${{ env.SOURCE_SHA }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
