@@ -79,6 +79,10 @@ jobs:
         submodules: true
     - name: Run sccache-cache
       uses: mozilla-actions/sccache-action@v0.0.9
+    - name: Test 32-bit proxy
+      run: |
+        rustup target add i686-pc-windows-msvc
+        cargo test --locked -p zluda32 --target i686-pc-windows-msvc
     - name: Build
       run: |
         cargo xtask zip --profile ${{ env.CARGO_PROFILE }}
