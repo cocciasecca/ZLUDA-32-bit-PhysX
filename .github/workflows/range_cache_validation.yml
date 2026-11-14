@@ -13,9 +13,12 @@ jobs:
       RUSTC_WRAPPER: ""
       SOURCE_SHA: ed9821b3aee4a054a58c63d3c0e8a1555e3fa6ee
     steps:
+      - name: Preserve repository line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: 1.100.0
