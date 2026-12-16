@@ -1,0 +1,50 @@
+name: PhysX upstream validation
+on:
+  push:
+    branches: [experiment/physx-upstream-20261216]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      RUSTC_WRAPPER: ""
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          target: x86_64-pc-windows-msvc,i686-pc-windows-msvc
+          cache: false
+          rustflags: ""
+      - name: Test server and proxy
+        shell: pwsh
+        run: |
+          cargo test --locked -p zluda64_server --target x86_64-pc-windows-msvc --features physx-texture-reuse
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p zluda32 --target i686-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build matched bridge
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p zluda64_server --target x86_64-pc-windows-msvc --features physx-texture-reuse
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p zluda32 --target i686-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force artifacts/32 | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/zluda64_server.exe artifacts/
+          Copy-Item target/i686-pc-windows-msvc/release/nvcuda.dll artifacts/32/
+          @{source_commit=$env:GITHUB_SHA; upstream="e9959efebdddb5f2646d6a8562d062b84a06921f"; changes_from="6203af621efaf3df4551c622b02287738ecfbd8f"; rustc=(rustc --version); gpu_tested=$false} | ConvertTo-Json | Set-Content artifacts/provenance.json
+          Get-ChildItem artifacts -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll" } | ForEach-Object {
+            $relative = $_.FullName.Substring((Resolve-Path artifacts).Path.Length + 1).Replace('\', '/')
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $relative
+          } | Set-Content artifacts/SHA256SUMS.txt
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: physx-upstream-${{ github.sha }}
+          path: artifacts/
+          retention-days: 30
