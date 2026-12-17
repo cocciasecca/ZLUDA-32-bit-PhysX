@@ -103,6 +103,8 @@ def main():
             raise RuntimeError('Invalid rollback directory')
         run('ssh', *opts, args.host, 'python3 '+shlex.quote(args.rollback+'/install.py')+' --restore', capture=False)
         return
+    # Fail before downloading/building when the Legion is unavailable.
+    run('ssh', *opts, args.host, "python3 -c 'print(\"Legion ready\")'", capture=False)
     run_id = args.install_run or update()
     if not run_id.isdecimal():
         raise RuntimeError('Invalid run ID')
