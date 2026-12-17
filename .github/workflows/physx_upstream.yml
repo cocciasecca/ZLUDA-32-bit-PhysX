@@ -36,7 +36,8 @@ jobs:
           New-Item -ItemType Directory -Force artifacts/32 | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/zluda64_server.exe artifacts/
           Copy-Item target/i686-pc-windows-msvc/release/nvcuda.dll artifacts/32/
-          @{source_commit=$env:GITHUB_SHA; upstream="e9959efebdddb5f2646d6a8562d062b84a06921f"; changes_from="6203af621efaf3df4551c622b02287738ecfbd8f"; rustc=(rustc --version); gpu_tested=$false} | ConvertTo-Json | Set-Content artifacts/provenance.json
+          $pin = Get-Content tools/physx/upstream.json | ConvertFrom-Json
+          @{source_commit=$env:GITHUB_SHA; upstream=$pin.upstream; changes_from="6203af621efaf3df4551c622b02287738ecfbd8f"; rustc=(rustc --version); gpu_tested=$false} | ConvertTo-Json | Set-Content artifacts/provenance.json
           Get-ChildItem artifacts -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll" } | ForEach-Object {
             $relative = $_.FullName.Substring((Resolve-Path artifacts).Path.Length + 1).Replace('\', '/')
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $relative
